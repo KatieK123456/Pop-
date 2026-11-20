@@ -39,13 +39,13 @@ function NavBar({ user, onLogout }) {
 
       <div className="nav-links">
         <Link to="/" className={`nav-link ${isActive("/") ? "active" : ""}`}>
-          🏠 Home
+        Home
         </Link>
         <Link to="/new-listing" className={`nav-link ${isActive("/new-listing") ? "active" : ""}`}>
           ⊕ Post
         </Link>
         <Link to="/profile" className={`nav-link ${isActive("/profile") ? "active" : ""}`}>
-          👤 Profile
+        Profile
         </Link>
       </div>
 

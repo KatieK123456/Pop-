@@ -45,5 +45,8 @@ CREATE TABLE transactions (
   listing_id INTEGER NOT NULL REFERENCES listings(id),
   type TEXT NOT NULL CHECK (type IN ('buy', 'rent')),
   price NUMERIC(10, 2),
-  date TIMESTAMP DEFAULT NOW()
+  date TIMESTAMP DEFAULT NOW(),
+  status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed', 'cancelled')),
+  cancelled_at TIMESTAMP,
+  cancelled_by INTEGER REFERENCES users(id)
 );

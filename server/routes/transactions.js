@@ -10,7 +10,8 @@ const TRANSACTION_COLUMNS = `
   listings.status, listings.photo_url, listings.photo_urls, listings.created_at,
   transactions.id AS transaction_id, transactions.type AS transaction_type,
   COALESCE(transactions.price, listings.price) AS paid_price,
-  transactions.date AS transaction_date`;
+  transactions.date AS transaction_date,
+  transactions.status AS transaction_status, transactions.cancelled_at`;
 
 // POST /api/listings/:id/checkout - simulated buy or rent
 // Body: { buyer_id, agreed }  (agreed = the buyer checked "I understand" on the disclosure)
@@ -72,7 +73,8 @@ router.post("/listings/:id/checkout", async (req, res) => {
   }
 });
 
-// GET /api/users/:id/closet - everything this user has bought or rented, newest first
+// GET /api/users/:id/closet - everything this user has bought or rented, newest first.
+// Cancelled transactions stay here as part of the buyer's history.
 router.get("/users/:id/closet", async (req, res) => {
   try {
     const result = await pool.query(
@@ -92,7 +94,8 @@ router.get("/users/:id/closet", async (req, res) => {
   }
 });
 
-// GET /api/users/:id/sales - this user's listings that have been bought or rented
+// GET /api/users/:id/sales - this user's listings that are currently bought or rented
+// (a cancelled sale is skipped, since the item is back in their Listings tab)
 router.get("/users/:id/sales", async (req, res) => {
   try {
     const result = await pool.query(
@@ -101,7 +104,7 @@ router.get("/users/:id/sales", async (req, res) => {
        FROM transactions
        JOIN listings ON transactions.listing_id = listings.id
        JOIN users AS buyers ON transactions.buyer_id = buyers.id
-       WHERE transactions.seller_id = $1
+       WHERE transactions.seller_id = $1 AND transactions.status = 'completed'
        ORDER BY transactions.date DESC`,
       [req.params.id]
     );
@@ -109,6 +112,65 @@ router.get("/users/:id/sales", async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: "Could not load your sold items." });
+  }
+});
+
+// POST /api/transactions/:id/cancel - the buyer or seller cancels after meeting up
+// Body: { user_id }. Marks the transaction cancelled and puts the SAME listing back on the feed.
+// The transaction row is kept, so it stays in the buyer's Closet marked Cancelled.
+router.post("/transactions/:id/cancel", async (req, res) => {
+  const { user_id } = req.body;
+  if (!user_id) {
+    return res.status(400).json({ error: "You must be logged in to cancel." });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    // Lock the transaction and its listing so a cancel and a new purchase can't overlap
+    const found = await client.query(
+      `SELECT transactions.id, transactions.buyer_id, transactions.seller_id,
+              transactions.listing_id, transactions.status, listings.status AS listing_status
+       FROM transactions
+       JOIN listings ON transactions.listing_id = listings.id
+       WHERE transactions.id = $1
+       FOR UPDATE`,
+      [req.params.id]
+    );
+    const t = found.rows[0];
+
+    if (!t) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Transaction not found." });
+    }
+    if (t.buyer_id !== Number(user_id) && t.seller_id !== Number(user_id)) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "Only the buyer or the seller can cancel this." });
+    }
+    if (t.status === "cancelled") {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "This transaction was already cancelled." });
+    }
+
+    await client.query(
+      "UPDATE transactions SET status = 'cancelled', cancelled_at = NOW(), cancelled_by = $1 WHERE id = $2",
+      [user_id, t.id]
+    );
+    // Only reopen the listing if it is still the sold one (not removed by the seller)
+    await client.query(
+      "UPDATE listings SET status = 'available' WHERE id = $1 AND status = 'unavailable'",
+      [t.listing_id]
+    );
+
+    await client.query("COMMIT");
+    res.json({ ok: true, listing_id: t.listing_id });
+  } catch (err) {
+    await client.query("ROLLBACK");
+    console.error(err);
+    res.status(500).json({ error: "Something went wrong cancelling the transaction." });
+  } finally {
+    client.release();
   }
 });
 

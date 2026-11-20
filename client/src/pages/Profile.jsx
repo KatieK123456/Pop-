@@ -174,7 +174,10 @@ export default function Profile({ user, onUserUpdate }) {
               key={l.transaction_id}
               listing={l}
               onOpen={open}
-              note={`${l.transaction_type === "rent" ? "Rented" : "Bought"} ${formatDate(l.transaction_date)} · ${formatPrice(l.paid_price)}`}
+              note={
+                `${l.transaction_type === "rent" ? "Rented" : "Bought"} ${formatDate(l.transaction_date)} · ${formatPrice(l.paid_price)}` +
+                (l.transaction_status === "cancelled" ? ` · Cancelled ${formatDate(l.cancelled_at)}` : "")
+              }
             />
           );
         })}

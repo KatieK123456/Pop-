@@ -105,14 +105,15 @@ router.get("/listings/:id", async (req, res) => {
       );
       listing.liked = liked.rows.length > 0;
 
-      // Only the buyer and the seller get to see who bought it
+      // Only the buyer and the seller get to see who bought it (cancelled sales are skipped)
       const sale = await pool.query(
-        `SELECT transactions.type, transactions.date, transactions.buyer_id,
+        `SELECT transactions.id, transactions.type, transactions.date, transactions.buyer_id,
                 COALESCE(transactions.price, $3) AS price,
                 buyers.username AS buyer_username, buyers.email AS buyer_email
          FROM transactions
          JOIN users AS buyers ON transactions.buyer_id = buyers.id
          WHERE transactions.listing_id = $1
+           AND transactions.status = 'completed'
            AND (transactions.buyer_id = $2 OR transactions.seller_id = $2)
          ORDER BY transactions.date DESC
          LIMIT 1`,

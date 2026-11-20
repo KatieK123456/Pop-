@@ -18,6 +18,7 @@ export default function ListingDetail({ user }) {
   const [working, setWorking] = useState(false);
   const [actionError, setActionError] = useState("");
   const [justBought, setJustBought] = useState(false);
+  const [justCancelled, setJustCancelled] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -90,6 +91,38 @@ export default function ListingDetail({ user }) {
     else navigate("/profile");
   }
 
+  // Either the buyer or the seller can cancel after meeting up; the item goes back on the feed
+  async function handleCancel() {
+    const what = transaction.type === "rent" ? "rental" : "sale";
+    const sure = window.confirm(
+      `Cancel this ${what}? "${listing.title || listing.category}" will go back on the feed as available. ` +
+        "The past transaction will stay in the buyer's Closet, marked Cancelled."
+    );
+    if (!sure) return;
+
+    setWorking(true);
+    setActionError("");
+    try {
+      const res = await fetch(`/api/transactions/${transaction.id}/cancel`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error);
+      } else {
+        setListing({ ...listing, status: "available" });
+        setTransaction(null);
+        setJustBought(false);
+        setJustCancelled(true);
+      }
+    } catch (err) {
+      setActionError("Could not reach the server.");
+    }
+    setWorking(false);
+  }
+
   function closeConfirm() {
     setConfirming(false);
     setAgreed(false);
@@ -98,6 +131,16 @@ export default function ListingDetail({ user }) {
 
   // What shows in the action area depends on who is looking and whether the item is still available
   function renderActions() {
+    if (justCancelled) {
+      return (
+        <div className="status-box">
+          <p><strong>Cancelled.</strong> This item is back on the feed as available.</p>
+          <div className="detail-buttons">
+            <button className="btn-outline" onClick={() => navigate("/")}>Back to feed</button>
+          </div>
+        </div>
+      );
+    }
     if (justBought) {
       return (
         <div className="success-box">
@@ -110,6 +153,12 @@ export default function ListingDetail({ user }) {
           <div className="detail-buttons">
             <button className="btn-coral" onClick={() => navigate("/profile?tab=closet")}>View my Closet</button>
             <button className="btn-outline" onClick={() => navigate("/")}>Back to feed</button>
+          </div>
+          <p className="cancel-hint">Changed your mind after meeting up? You can cancel below.</p>
+          <div className="detail-buttons">
+            <button className="btn-outline danger" disabled={working} onClick={handleCancel}>
+              {working ? "Cancelling..." : `Cancel ${transaction.type === "rent" ? "rental" : "purchase"}`}
+            </button>
           </div>
         </div>
       );
@@ -124,11 +173,22 @@ export default function ListingDetail({ user }) {
           </div>
         );
       }
+      if (!transaction) {
+        return <div className="status-box">This item is no longer available.</div>;
+      }
       return (
         <div className="status-box">
-          {transaction
-            ? <>{transaction.type === "rent" ? "Rented" : "Sold"} to <strong>@{transaction.buyer_username}</strong> on {formatDate(transaction.date)} for {formatPrice(transaction.price)}. Reach them at <a href={`mailto:${transaction.buyer_email}`}>{transaction.buyer_email}</a>.</>
-            : "This item is no longer available."}
+          <p>
+            {transaction.type === "rent" ? "Rented" : "Sold"} to <strong>@{transaction.buyer_username}</strong> on{" "}
+            {formatDate(transaction.date)} for {formatPrice(transaction.price)}. Reach them at{" "}
+            <a href={`mailto:${transaction.buyer_email}`}>{transaction.buyer_email}</a>.
+          </p>
+          <p className="cancel-hint">Didn't work out when you met up? Cancel to put it back on the feed.</p>
+          <div className="detail-buttons">
+            <button className="btn-outline danger" disabled={working} onClick={handleCancel}>
+              {working ? "Cancelling..." : `Cancel ${transaction.type === "rent" ? "rental" : "sale"}`}
+            </button>
+          </div>
         </div>
       );
     }
@@ -137,8 +197,16 @@ export default function ListingDetail({ user }) {
       if (transaction && user && transaction.buyer_id === user.id) {
         return (
           <div className="status-box">
-            You {transaction.type === "rent" ? "rented" : "bought"} this on {formatDate(transaction.date)}.{" "}
-            <Link to="/profile?tab=closet">See it in your Closet</Link>
+            <p>
+              You {transaction.type === "rent" ? "rented" : "bought"} this on {formatDate(transaction.date)}.{" "}
+              <Link to="/profile?tab=closet">See it in your Closet</Link>
+            </p>
+            <p className="cancel-hint">Didn't fit or looked different in person? You can cancel.</p>
+            <div className="detail-buttons">
+              <button className="btn-outline danger" disabled={working} onClick={handleCancel}>
+              {working ? "Cancelling..." : `Cancel ${transaction.type === "rent" ? "rental" : "purchase"}`}
+            </button>
+            </div>
           </div>
         );
       }
