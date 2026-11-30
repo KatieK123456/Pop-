@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { formatDay, timeAgo } from "../format.js";
 
 const PLACEHOLDER_COLORS = ["#7fa1bf", "#e2b5c0", "#e6829d", "#425b72", "#b6c5e6", "#d4c4e0"];
 
@@ -18,9 +19,10 @@ export function photosOf(l) {
 
 // One listing card, used on the Feed and on the profile tabs.
 // onOpen: clicking the photo or title opens the listing page.
-// onToggleLike: shows a heart. onEdit / onDelete: shows the seller's buttons.
+// onToggleLike: shows a heart (leave it out on your own listings). onEdit / onDelete: the seller's buttons.
 // note: an extra line at the bottom (e.g. "Bought Nov 9 for $45").
-export default function ListingCard({ listing: l, onOpen, onToggleLike, onEdit, onDelete, note, showSeller = true }) {
+// showRentalStatus: show "Rented until ..." (hidden in the Closet, where it would be confusing).
+export default function ListingCard({ listing: l, onOpen, onToggleLike, onEdit, onDelete, note, showSeller = true, showRentalStatus = true }) {
   const [index, setIndex] = useState(0);
   const unavailable = l.status !== "available";
   const photos = photosOf(l);
@@ -69,13 +71,20 @@ export default function ListingCard({ listing: l, onOpen, onToggleLike, onEdit, 
           <span className="listing-price">${Number(l.price).toFixed(0)}</span>
         </div>
         <p className="listing-meta">{l.category} · Size {l.size} · {l.condition}</p>
+        {l.created_at && <p className="listing-posted">Posted {timeAgo(l.created_at)}</p>}
+        {showRentalStatus && !unavailable && l.listing_type === "rent" && l.rented_until && (
+          <p className="rental-status">Rented until {formatDay(l.rented_until)}</p>
+        )}
 
         <div className="listing-row">
           <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
-            <span className={l.listing_type === "rent" ? "tag-rent" : "tag-buy"}>
-              {l.listing_type === "rent" ? "RENT" : "BUY"}
-            </span>
-            {unavailable && <span className="tag-unavailable">NOT AVAILABLE</span>}
+            {unavailable ? (
+              <span className="tag-unavailable">NOT AVAILABLE</span>
+            ) : (
+              <span className={l.listing_type === "rent" ? "tag-rent" : "tag-buy"}>
+                {l.listing_type === "rent" ? "RENT" : "BUY"}
+              </span>
+            )}
           </div>
 
           {onToggleLike && (

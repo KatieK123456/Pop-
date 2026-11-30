@@ -10,14 +10,20 @@ export default function EditListing({ user }) {
 
   useEffect(() => {
     async function load() {
-      const res = await fetch(`/api/listings/${id}`);
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error);
-      } else if (data.listing.seller_id !== user.id) {
-        setError("You can only edit your own listings.");
-      } else {
-        setListing(data.listing);
+      try {
+        const res = await fetch(`/api/listings/${id}`);
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error);
+        } else if (data.listing.seller_id !== user.id) {
+          setError("You can only edit your own listings.");
+        } else if (data.listing.status !== "available") {
+          setError("This listing is no longer available, so it can't be edited.");
+        } else {
+          setListing(data.listing);
+        }
+      } catch (err) {
+        setError("Could not reach the server. Make sure the backend is running.");
       }
     }
     load();

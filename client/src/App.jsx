@@ -8,8 +8,10 @@ import NewListing from "./pages/NewListing.jsx";
 import EditListing from "./pages/EditListing.jsx";
 import ListingDetail from "./pages/ListingDetail.jsx";
 import UserProfile from "./pages/UserProfile.jsx";
+import NotFound from "./pages/NotFound.jsx";
 import { initials } from "./format.js";
 import "./checkpoint3.css";
+import "./checkpoint4.css";
 
 // Remember who is logged in, so refreshing the page doesn't log you out
 function loadSavedUser() {
@@ -107,6 +109,7 @@ export default function App() {
           />
           <Route path="/listings/:id" element={<ListingDetail user={user} />} />
           <Route path="/users/:id" element={<UserProfile user={user} />} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </div>
     </BrowserRouter>

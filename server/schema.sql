@@ -46,7 +46,11 @@ CREATE TABLE transactions (
   type TEXT NOT NULL CHECK (type IN ('buy', 'rent')),
   price NUMERIC(10, 2),
   date TIMESTAMP DEFAULT NOW(),
-  status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed', 'cancelled')),
+  status TEXT NOT NULL DEFAULT 'completed' CHECK (status IN ('completed', 'cancelled', 'returned')),
   cancelled_at TIMESTAMP,
-  cancelled_by INTEGER REFERENCES users(id)
+  cancelled_by INTEGER REFERENCES users(id),
+  start_date DATE,
+  end_date DATE,
+  returned_at TIMESTAMP,
+  CONSTRAINT transactions_dates_check CHECK (end_date IS NULL OR end_date >= start_date)
 );

@@ -1,14 +1,19 @@
 import express from "express";
 import { pool } from "../db.js";
+import { LISTING_FIELDS, checkIdParam, isId } from "../shared.js";
 
 const router = express.Router();
+router.param("id", checkIdParam);
 
 // POST /api/wishlist/toggle - heart or un-heart a listing
 router.post("/wishlist/toggle", async (req, res) => {
   const { user_id, listing_id } = req.body;
 
-  if (!user_id || !listing_id) {
-    return res.status(400).json({ error: "You must be logged in to save listings." });
+  if (!isId(user_id)) {
+    return res.status(401).json({ error: "You must be logged in to save listings." });
+  }
+  if (!isId(listing_id)) {
+    return res.status(400).json({ error: "That listing doesn't exist." });
   }
 
   try {
@@ -22,10 +27,13 @@ router.post("/wishlist/toggle", async (req, res) => {
       return res.json({ liked: false });
     }
 
-    // Unliking always works, but you can't newly like a listing the seller removed
-    const listing = await pool.query("SELECT status FROM listings WHERE id = $1", [listing_id]);
+    // Unliking (above) always works, but you can't newly like a removed listing or your own
+    const listing = await pool.query("SELECT status, seller_id FROM listings WHERE id = $1", [listing_id]);
     if (listing.rows.length === 0 || listing.rows[0].status === "removed") {
       return res.status(404).json({ error: "This listing is no longer available." });
+    }
+    if (listing.rows[0].seller_id === Number(user_id)) {
+      return res.status(400).json({ error: "You can't like your own listing." });
     }
 
     await pool.query("INSERT INTO wishlist (user_id, listing_id) VALUES ($1, $2)", [user_id, listing_id]);
@@ -40,9 +48,7 @@ router.post("/wishlist/toggle", async (req, res) => {
 router.get("/users/:id/wishlist", async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT listings.id, listings.seller_id, listings.title, listings.description, listings.category,
-              listings.size, listings.price, listings.condition, listings.listing_type,
-              listings.status, listings.photo_url, listings.photo_urls, listings.created_at,
+      `SELECT ${LISTING_FIELDS},
               users.username AS seller_username, users.email AS seller_email,
               TRUE AS liked
        FROM wishlist

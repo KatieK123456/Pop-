@@ -12,8 +12,16 @@ export default function Feed({ user }) {
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
+  const priceProblem =
+    (filters.min_price !== "" && Number(filters.min_price) < 0) || (filters.max_price !== "" && Number(filters.max_price) < 0)
+      ? "Prices must be $0 or more."
+      : filters.min_price !== "" && filters.max_price !== "" && Number(filters.min_price) > Number(filters.max_price)
+        ? "Min price can't be more than max price."
+        : "";
+
   // Reload the feed whenever a filter changes (or the user logs in or out)
   useEffect(() => {
+    if (priceProblem) return; // wait until the price filters make sense
     async function load() {
       const params = new URLSearchParams();
       Object.entries(filters).forEach(([key, value]) => {
@@ -31,12 +39,12 @@ export default function Feed({ user }) {
           setListings(data.listings);
         }
       } catch (err) {
-        setError("Could not reach the server.");
+        setError("Could not reach the server. Make sure the backend is running.");
       }
       setLoading(false);
     }
     load();
-  }, [filters, user]);
+  }, [filters, user, priceProblem]);
 
   const setFilter = (field) => (e) => setFilters({ ...filters, [field]: e.target.value });
   const filtersActive = Object.values(filters).some((v) => v !== "");
@@ -54,6 +62,8 @@ export default function Feed({ user }) {
     const data = await res.json();
     if (res.ok) {
       setListings(listings.map((l) => (l.id === listing.id ? { ...l, liked: data.liked } : l)));
+    } else {
+      setError(data.error);
     }
   }
 
@@ -98,9 +108,10 @@ export default function Feed({ user }) {
       </div>
 
       {loading && <p>Loading listings...</p>}
-      {error && <p className="error-text">{error}</p>}
+      {priceProblem && <p className="error-text">{priceProblem}</p>}
+      {error && !priceProblem && <p className="error-text">{error}</p>}
 
-      {!loading && !error && listings.length === 0 && (
+      {!loading && !error && !priceProblem && listings.length === 0 && (
         <p className="page-subtitle">
           {filtersActive ? "No listings match those filters." : "No listings yet. Be the first to post something!"}
         </p>
@@ -112,7 +123,7 @@ export default function Feed({ user }) {
             key={l.id}
             listing={l}
             onOpen={() => navigate(`/listings/${l.id}`)}
-            onToggleLike={handleToggleLike}
+            onToggleLike={user && l.seller_id === user.id ? undefined : handleToggleLike}
           />
         ))}
       </div>

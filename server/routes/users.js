@@ -1,7 +1,9 @@
 import express from "express";
 import { pool } from "../db.js";
+import { checkIdParam } from "../shared.js";
 
 const router = express.Router();
+router.param("id", checkIdParam);
 const MAX_BIO = 200;
 
 // GET /api/users/:id - public profile info (username, bio, email)

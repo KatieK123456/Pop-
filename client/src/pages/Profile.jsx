@@ -1,12 +1,36 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ListingCard from "../components/ListingCard.jsx";
-import { initials, formatDate, formatPrice } from "../format.js";
+import { initials, formatDate, formatPrice, formatRange, rentalPhase } from "../format.js";
+
+const PHASE_LABELS = { upcoming: "Upcoming", active: "Renting now", overdue: "Return due" };
+
+// What happened, for a card in My Closet
+function closetNote(l) {
+  const ending =
+    l.transaction_status === "cancelled" ? ` · Cancelled ${formatDate(l.cancelled_at)}`
+      : l.transaction_status === "returned" ? ` · Returned ${formatDate(l.returned_at)}`
+        : l.transaction_type === "rent" && l.start_date ? ` · ${PHASE_LABELS[rentalPhase(l, l.today)]}`
+          : "";
+  if (l.transaction_type === "rent" && l.start_date) {
+    return `Rented ${formatRange(l.start_date, l.end_date)} · ${formatPrice(l.paid_price)}${ending}`;
+  }
+  return `${l.transaction_type === "rent" ? "Rented" : "Bought"} ${formatDate(l.transaction_date)} · ${formatPrice(l.paid_price)}${ending}`;
+}
+
+// Who has it, for a card in the seller's "Sold and rented out" section
+function soldNote(l) {
+  if (l.transaction_type === "rent" && l.start_date) {
+    return `Rented to @${l.buyer_username} · ${formatRange(l.start_date, l.end_date)} · ${PHASE_LABELS[rentalPhase(l, l.today)]}`;
+  }
+  return `Sold to @${l.buyer_username} · ${formatDate(l.transaction_date)}`;
+}
 
 const TABS = [
   { key: "listings", label: "Listings" },
   { key: "liked", label: "Liked" },
   { key: "closet", label: "My Closet" },
+  { key: "sold", label: "Sold & Rented" },
 ];
 const MAX_BIO = 200;
 
@@ -15,7 +39,6 @@ export default function Profile({ user, onUserUpdate }) {
   const tab = TABS.some((t) => t.key === searchParams.get("tab")) ? searchParams.get("tab") : "listings";
 
   const [listings, setListings] = useState([]);
-  const [sold, setSold] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -32,22 +55,14 @@ export default function Profile({ user, onUserUpdate }) {
       setLoading(true);
       setError("");
       setListings([]);
-      setSold([]);
       try {
-        const path = { listings: "listings", liked: "wishlist", closet: "closet" }[tab];
+        const path = { listings: "listings", liked: "wishlist", closet: "closet", sold: "sales" }[tab];
         const res = await fetch(`/api/users/${user.id}/${path}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
         setListings(data.listings);
-
-        // On the Listings tab, also show what has already been bought or rented
-        if (tab === "listings") {
-          const salesRes = await fetch(`/api/users/${user.id}/sales`);
-          const salesData = await salesRes.json();
-          if (salesRes.ok) setSold(salesData.listings);
-        }
       } catch (err) {
-        setError(err.message || "Could not reach the server.");
+        setError(err.message && err.message !== "Failed to fetch" ? err.message : "Could not reach the server. Make sure the backend is running.");
       }
       setLoading(false);
     }
@@ -58,13 +73,17 @@ export default function Profile({ user, onUserUpdate }) {
     const sure = window.confirm(`Delete "${listing.title || listing.category}"? It will be removed from the feed. Anyone who liked it will still see it as Not available.`);
     if (!sure) return;
 
-    const res = await fetch(`/api/listings/${listing.id}?seller_id=${user.id}`, { method: "DELETE" });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error);
-      return;
+    try {
+      const res = await fetch(`/api/listings/${listing.id}?seller_id=${user.id}`, { method: "DELETE" });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error);
+        return;
+      }
+      setListings(listings.filter((l) => l.id !== listing.id));
+    } catch (err) {
+      setError("Could not reach the server. Make sure the backend is running.");
     }
-    setListings(listings.filter((l) => l.id !== listing.id));
   }
 
   async function handleUnlike(listing) {
@@ -78,12 +97,18 @@ export default function Profile({ user, onUserUpdate }) {
 
   async function saveBio() {
     setBioError("");
-    const res = await fetch(`/api/users/${user.id}`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ user_id: user.id, bio: bioDraft }),
-    });
-    const data = await res.json();
+    let res, data;
+    try {
+      res = await fetch(`/api/users/${user.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: user.id, bio: bioDraft }),
+      });
+      data = await res.json();
+    } catch (err) {
+      setBioError("Could not reach the server. Make sure the backend is running.");
+      return;
+    }
     if (!res.ok) {
       setBioError(data.error);
       return;
@@ -96,6 +121,7 @@ export default function Profile({ user, onUserUpdate }) {
     listings: "You don't have anything for sale or rent right now. Click Post to add a listing.",
     liked: "Nothing saved yet. Tap the heart on a listing in the feed to save it here.",
     closet: "Nothing here yet. Items you buy or rent on Pop will show up in your Closet.",
+    sold: "Nothing sold or rented out right now. When someone buys or reserves one of your items, it shows up here.",
   }[tab];
 
   return (
@@ -150,6 +176,9 @@ export default function Profile({ user, onUserUpdate }) {
 
       {loading && <p>Loading...</p>}
       {error && <p className="error-text">{error}</p>}
+      {tab === "sold" && !loading && listings.length > 0 && (
+        <p className="page-subtitle">Open an item to see who has it, mark a rental as returned, or cancel.</p>
+      )}
       {!loading && !error && listings.length === 0 && <p className="page-subtitle">{emptyMessage}</p>}
 
       <div className="feed-grid">
@@ -169,36 +198,30 @@ export default function Profile({ user, onUserUpdate }) {
           if (tab === "liked") {
             return <ListingCard key={l.id} listing={l} onOpen={open} onToggleLike={handleUnlike} />;
           }
-          return (
-            <ListingCard
-              key={l.transaction_id}
-              listing={l}
-              onOpen={open}
-              note={
-                `${l.transaction_type === "rent" ? "Rented" : "Bought"} ${formatDate(l.transaction_date)} · ${formatPrice(l.paid_price)}` +
-                (l.transaction_status === "cancelled" ? ` · Cancelled ${formatDate(l.cancelled_at)}` : "")
-              }
-            />
-          );
-        })}
-      </div>
-
-      {tab === "listings" && sold.length > 0 && (
-        <>
-          <h3 className="section-heading">Sold and rented out</h3>
-          <div className="feed-grid">
-            {sold.map((l) => (
+          if (tab === "sold") {
+            return (
               <ListingCard
                 key={l.transaction_id}
                 listing={l}
                 showSeller={false}
                 onOpen={open}
-                note={`${l.transaction_type === "rent" ? "Rented" : "Sold"} to @${l.buyer_username} · ${formatDate(l.transaction_date)}`}
+                note={soldNote(l)}
+                showRentalStatus={false}
               />
-            ))}
-          </div>
-        </>
-      )}
+            );
+          }
+          return (
+            <ListingCard
+              key={l.transaction_id}
+              listing={l}
+              onOpen={open}
+              note={closetNote(l)}
+              showRentalStatus={false}
+            />
+          );
+        })}
+      </div>
+
     </div>
   );
 }

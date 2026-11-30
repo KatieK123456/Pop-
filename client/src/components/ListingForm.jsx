@@ -1,10 +1,33 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-export const CATEGORIES = ["Dress", "Top", "Jeans", "Skirt", "Pants", "Outerwear", "Shoes", "Accessories"];
+export const CATEGORIES = [
+  "Dress", "Top", "Jeans", "Skirt", "Pants", "Suits", "Outerwear",
+  "Athletic", "Shoes", "Bags & Purses", "Accessories",
+];
 export const SIZES = ["XS", "S", "M", "L", "XL"];
 export const CONDITIONS = ["New", "Good", "Fair"];
 export const MAX_PHOTOS = 5;
+export const MAX_TITLE = 80;
+export const MAX_DESCRIPTION = 1000;
+export const MAX_PRICE = 10000;
+
+// Checks the form before sending it, so mistakes get a clear message right away.
+// The server checks the same rules again, in case someone skips the form.
+export function checkListing(values, photos) {
+  const title = values.title.trim();
+  const price = String(values.price).trim();
+  if (!title) return "Please give your listing a title.";
+  if (title.length > MAX_TITLE) return `Title must be ${MAX_TITLE} characters or less.`;
+  if (values.description.length > MAX_DESCRIPTION) return `Description must be ${MAX_DESCRIPTION} characters or less.`;
+  if (!price) return "Please enter a price.";
+  if (Number.isNaN(Number(price))) return "Price must be a number.";
+  if (Number(price) <= 0) return "Price must be more than $0.";
+  if (Number(price) > MAX_PRICE) return `Price can't be more than $${MAX_PRICE.toLocaleString()}.`;
+  if (!/^\d+(\.\d{1,2})?$/.test(price)) return "Price can only have cents (2 decimal places).";
+  if (photos.length === 0) return "Please add at least 1 photo.";
+  return null;
+}
 
 const EMPTY = {
   title: "",
@@ -29,6 +52,15 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
 
   const set = (field) => (e) => setValues({ ...values, [field]: e.target.value });
 
+  // Show a price mistake right away, as soon as something is typed in the price box
+  const typedPrice = String(values.price).trim();
+  const priceProblem =
+    typedPrice === "" ? ""
+      : Number.isNaN(Number(typedPrice)) ? "Price must be a number."
+        : Number(typedPrice) <= 0 ? "Price must be more than $0."
+          : Number(typedPrice) > MAX_PRICE ? `Price can't be more than $${MAX_PRICE.toLocaleString()}.`
+            : "";
+
   async function handleFiles(e) {
     const files = Array.from(e.target.files);
     e.target.value = ""; // lets the same file be picked again later
@@ -50,7 +82,7 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
       if (!res.ok) setError(data.error);
       else setPhotos([...photos, ...data.urls]);
     } catch (err) {
-      setError("Could not upload photos. Is the server running?");
+      setError("Could not upload photos. Make sure the backend is running, then try again.");
     }
     setUploading(false);
   }
@@ -63,12 +95,22 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
     e.preventDefault();
     setError("");
 
-    if (photos.length === 0) {
-      setError("Please add at least 1 photo.");
+    if (uploading) {
+      setError("Please wait for your photos to finish uploading.");
+      return;
+    }
+    const mistake = checkListing(values, photos);
+    if (mistake) {
+      setError(mistake);
       return;
     }
 
-    const problem = await onSubmit({ ...values, photo_urls: photos });
+    let problem;
+    try {
+      problem = await onSubmit({ ...values, title: values.title.trim(), photo_urls: photos });
+    } catch (err) {
+      problem = "Could not reach the server. Make sure the backend is running.";
+    }
     if (problem) {
       setError(problem);
       return;
@@ -90,7 +132,7 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
       <h2 className="page-title">{heading}</h2>
       <p className="page-subtitle">{subheading}</p>
 
-      <form onSubmit={handleSubmit} className="form-card">
+      <form onSubmit={handleSubmit} className="form-card" noValidate>
         <label className="form-label">Photos (1 to {MAX_PHOTOS})</label>
         <div className="photo-grid">
           {photos.map((url, i) => (
@@ -121,7 +163,7 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
           placeholder="e.g. Vintage 90s Levi's Jacket"
           value={values.title}
           onChange={set("title")}
-          required
+          maxLength={MAX_TITLE}
         />
 
         <label className="form-label">Description</label>
@@ -131,7 +173,9 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
           placeholder="Add size specs, condition flaws, meetup details..."
           value={values.description}
           onChange={set("description")}
+          maxLength={MAX_DESCRIPTION}
         />
+        <span className="char-count">{values.description.length}/{MAX_DESCRIPTION}</span>
 
         <div className="form-row">
           <div>
@@ -156,16 +200,19 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
             </select>
           </div>
           <div>
-            <label className="form-label">Price ($)</label>
+            <label className="form-label">
+              {values.listing_type === "rent" ? "Price per rental ($)" : "Price ($)"}
+            </label>
             <input
-              className="pop-input"
               type="number"
               step="0.01"
               placeholder="45"
               value={values.price}
               onChange={set("price")}
-              required
+              aria-invalid={Boolean(priceProblem)}
+              className={`pop-input ${priceProblem ? "input-error" : ""}`}
             />
+            {priceProblem && <p className="field-error">{priceProblem}</p>}
           </div>
         </div>
 
@@ -174,6 +221,11 @@ export default function ListingForm({ initial, onSubmit, onDone, heading, subhea
           <option value="sell">Buy (I'm selling this)</option>
           <option value="rent">Rent (I'm renting this out)</option>
         </select>
+        {values.listing_type === "rent" && (
+          <p className="form-hint">
+            Renters pick their dates on a calendar (up to 14 days per rental) and pay you this price once per rental.
+          </p>
+        )}
 
         <div style={{ display: "flex", gap: "0.75rem", marginTop: "0.5rem" }}>
           <button type="button" className="btn-outline" onClick={() => navigate(-1)}>Cancel</button>
